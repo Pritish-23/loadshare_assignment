@@ -1,60 +1,33 @@
-"""Phase 0 check: run one SELECT query through the SQLite MCP server."""
+"""Inspect parsed intent and routing for the five-turn conversation."""
 
-import asyncio
-import sys
-from pathlib import Path
-
-from langchain_mcp_adapters.client import MultiServerMCPClient
+from app.graph import build_graph
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATABASE_PATH = PROJECT_ROOT / "data" / "loadshare_mcp.sqlite"
+graph = build_graph()
+config = {
+    "configurable": {
+        "thread_id": "diagnostic-conversation",
+    }
+}
 
+questions = [
+    "How did Bangalore do on 2026-04-22?",
+    "Why did STORE 1 underperform that day?",
+    "Walk me through the morning hours at STORE 1.",
+    "What about STORE 8?",
+    "How did STORE 9 do?",
+]
 
-async def main() -> None:
-    """Connect to the MCP server and invoke only its read_query tool."""
-    server_executable = (
-        Path(sys.executable).parent / "mcp-server-sqlite.exe"
+for number, question in enumerate(questions, start=1):
+    result = graph.invoke(
+        {"user_message": question},
+        config=config,
     )
 
-    client = MultiServerMCPClient(
-        {
-            "sqlite": {
-                "command": str(server_executable),
-                "args": [
-                    "--db-path",
-                    str(DATABASE_PATH),
-                ],
-                "transport": "stdio",
-            }
-        }
-    )
-
-    all_tools = await client.get_tools()
-
-    # This is a deliberate safety boundary: the LLM will receive only
-    # read_query, never write_query, create_table, or append_insight.
-    read_query_tool = next(
-        tool for tool in all_tools if tool.name == "read_query"
-    )
-
-    result = await read_query_tool.ainvoke(
-        {
-            "query": """
-                SELECT
-                    city,
-                    SUM(total_orders) AS total_orders
-                FROM quick_commerce_orders_gold
-                GROUP BY city
-                ORDER BY total_orders DESC
-                LIMIT 3
-            """
-        }
-    )
-
-    print("MCP query result:")
-    print(result)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+    print(f"\n--- Turn {number} ---")
+    print("Question:", question)
+    print("Parsed:", result.get("parsed"))
+    print("Context:", result.get("context"))
+    print("Resolved:", result.get("resolved"))
+    print("Tools:", result["tool_output"].get("tools_called"))
+    print("Tool output:", result["tool_output"]["markdown"][:300])
