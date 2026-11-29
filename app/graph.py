@@ -6,12 +6,17 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field
 
 from app.llm import get_llm
-from app.prompts import UNDERSTAND_SYSTEM_PROMPT, RESPOND_SYSTEM_PROMPT
+from app.prompts import (
+    ADHOC_SQL_SYSTEM_PROMPT,
+    RESPOND_SYSTEM_PROMPT,
+    UNDERSTAND_SYSTEM_PROMPT,
+)
 from app.config import DEFAULT_DATE, HOUR_BUCKETS
 from app.data_loader import load_gold_dataframe
 from app.tools import run_city_summary, run_store_rca
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
+from app.mcp_client import run_read_only_query_sync
 
 
 class ParsedQuestion(BaseModel):
@@ -57,6 +62,15 @@ class ParsedQuestion(BaseModel):
         description=(
             "True when the request depends on prior conversation context, "
             "such as 'that day' or 'what about the other store'."
+        ),
+    )
+
+class AdhocSqlQuery(BaseModel):
+    """Structured SQL returned by the LLM for the MCP ad-hoc path."""
+
+    query: str = Field(
+        description=(
+            "One SQLite SELECT statement for the user's ad-hoc data question."
         ),
     )
 
@@ -170,6 +184,22 @@ def resolve_context(state: AgentState) -> dict:
         "clarify": None,
     }
 
+
+def generate_adhoc_sql(question: str) -> str:
+    """Ask the LLM for one structured, read-only SQLite SELECT query."""
+    llm = get_llm()
+    structured_llm = llm.with_structured_output(AdhocSqlQuery)
+
+    result = structured_llm.invoke(
+        [
+            ("system", ADHOC_SQL_SYSTEM_PROMPT),
+            HumanMessage(content=question),
+        ]
+    )
+
+    return result.query
+
+
 def execute_deterministic_tool(state: AgentState) -> dict:
     """Run the deterministic city or store tool selected by the resolver."""
     if state.get("clarify"):
@@ -236,13 +266,37 @@ def execute_deterministic_tool(state: AgentState) -> dict:
         }
 
     if intent == "adhoc_query":
+        try:
+            query = generate_adhoc_sql(state["user_message"])
+            rows = run_read_only_query_sync(query)
+        except ValueError as error:
+            return {
+                "tool_output": {
+                    "markdown": (
+                        "I could not safely run that ad-hoc data query: "
+                        f"{error}"
+                    ),
+                    "tools_called": [],
+                }
+            }
+
+        markdown = (
+            "## Ad-hoc query result\n\n"
+            f"Question: {state['user_message']}\n\n"
+            "Executed through the read-only SQLite MCP tool:\n\n"
+            "```sql\n"
+            f"{query}\n"
+            "```\n\n"
+            f"{rows}"
+        )
+
         return {
             "tool_output": {
-                "markdown": (
-                    "Ad-hoc SQL querying will be connected through the "
-                    "read-only MCP tool in the next graph step."
-                ),
-                "tools_called": [],
+                "markdown": markdown,
+                "tools_called": ["mcp_sql_read_query"],
+                "resolved_entities": {
+                    "date": resolved["date"],
+                },
             }
         }
 
@@ -264,13 +318,15 @@ def respond(state: AgentState) -> dict:
     if not tool_output.get("tools_called"):
         return {"reply": markdown}
 
-    # Framing is intentionally deterministic. The RCA markdown must appear
-    # exactly once and must never be rewritten or duplicated by the LLM.
-    return {
-        "reply": (
-            "Here is the deterministic analysis based on the RCA playbook.\n\n"
-            f"{markdown}"
+    if tool_output["tools_called"] == ["mcp_sql_read_query"]:
+        lead_in = "Here are the results of the read-only ad-hoc data query."
+    else:
+        lead_in = (
+            "Here is the deterministic analysis based on the RCA playbook."
         )
+
+    return {
+        "reply": f"{lead_in}\n\n{markdown}"
     }
 
 def build_graph():
