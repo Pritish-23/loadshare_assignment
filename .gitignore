@@ -208,6 +208,10 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Local analytical databases created from the source CSV
+*.duckdb
+*.db
+
 # Ruff stuff:
 .ruff_cache/
 
