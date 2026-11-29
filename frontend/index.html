@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Loadshare RCA Agent</title>
+
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #17221c;
+      --muted: #64716a;
+      --line: #d9e0db;
+      --surface: #ffffff;
+      --canvas: #f3f6f3;
+      --agent: #e7f0e9;
+      --user: #183f2b;
+      --danger: #a93226;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: Arial, sans-serif;
+    }
+
+    main {
+      width: min(900px, 100%);
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 24px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+    }
+
+    header p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    button {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      font: inherit;
+      padding: 9px 12px;
+    }
+
+    button:hover:not(:disabled) {
+      background: #edf2ee;
+    }
+
+    button:focus-visible,
+    textarea:focus-visible {
+      outline: 3px solid #8ab69a;
+      outline-offset: 2px;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
+    }
+
+    #messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .empty-state {
+      margin: auto 0;
+      padding: 24px;
+      border: 1px dashed var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.55);
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .message {
+      max-width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .message-label {
+      padding: 8px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .message.user {
+      margin-left: auto;
+      width: min(80%, 580px);
+      border-color: var(--user);
+      background: var(--user);
+      color: white;
+    }
+
+    .message.user .message-label {
+      color: #dceae1;
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+
+    .message.agent .message-content {
+      background: var(--agent);
+    }
+
+    .message-content {
+      margin: 0;
+      padding: 14px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      font-family: Arial, sans-serif;
+      font-size: 0.92rem;
+      line-height: 1.5;
+    }
+
+    details {
+      border-top: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    summary {
+      padding: 8px 12px;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+
+    .debug-content {
+      margin: 0;
+      padding: 0 12px 12px;
+      overflow-x: auto;
+      color: #314039;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+    }
+
+    form {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--surface);
+    }
+
+    textarea {
+      flex: 1;
+      min-height: 44px;
+      max-height: 160px;
+      resize: vertical;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 10px;
+      color: var(--ink);
+      font: inherit;
+    }
+
+    #send-button {
+      background: var(--user);
+      border-color: var(--user);
+      color: white;
+    }
+
+    #error {
+      min-height: 1.2em;
+      margin: 0;
+      color: var(--danger);
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 600px) {
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      form {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .message.user {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Delivery Operations RCA Agent</h1>
+        <p>Ask about city, store, or hour-level OR2A performance.</p>
+      </div>
+      <button id="new-session-button" type="button">New session</button>
+    </header>
+
+    <section id="messages" aria-live="polite">
+      <div class="empty-state" id="empty-state">
+        Try: “How did Bangalore do on 2026-04-22?”<br>
+        Or: “Walk me through the morning hours at STORE 1.”
+      </div>
+    </section>
+
+    <form id="chat-form">
+      <textarea
+        id="message-input"
+        aria-label="Chat message"
+        placeholder="Ask a delivery-operations question..."
+        required
+      ></textarea>
+      <button id="send-button" type="submit">Send</button>
+    </form>
+
+    <p id="error" role="alert"></p>
+  </main>
+
+  <script>
+    const messagesElement = document.getElementById("messages");
+    const emptyStateElement = document.getElementById("empty-state");
+    const formElement = document.getElementById("chat-form");
+    const inputElement = document.getElementById("message-input");
+    const sendButton = document.getElementById("send-button");
+    const newSessionButton = document.getElementById("new-session-button");
+    const errorElement = document.getElementById("error");
+
+    let sessionId = createSessionId();
+
+    function createSessionId() {
+      return crypto.randomUUID();
+    }
+
+    function addMessage({ role, text, debug }) {
+      emptyStateElement?.remove();
+
+      const messageElement = document.createElement("article");
+      messageElement.className = `message ${role}`;
+
+      const labelElement = document.createElement("div");
+      labelElement.className = "message-label";
+      labelElement.textContent = role === "user" ? "You" : "RCA agent";
+
+      const contentElement = document.createElement("pre");
+      contentElement.className = "message-content";
+
+      // textContent prevents HTML from API output being executed in the page.
+      contentElement.textContent = text;
+
+      messageElement.append(labelElement, contentElement);
+
+      if (debug) {
+        const debugElement = document.createElement("details");
+
+        const summaryElement = document.createElement("summary");
+        summaryElement.textContent = "Debug details";
+
+        const debugContentElement = document.createElement("pre");
+        debugContentElement.className = "debug-content";
+        debugContentElement.textContent = [
+        `Intent: ${debug.intent ?? "not available"}`,
+        "",
+        "Resolved entities:",
+        JSON.stringify(debug.resolved_entities ?? {}, null, 2),
+        "",
+        "Tools called:",
+        JSON.stringify(debug.tools_called ?? [], null, 2),
+        ].join("\n");
+
+        debugElement.append(summaryElement, debugContentElement);
+        messageElement.append(debugElement);
+      }
+
+      messagesElement.append(messageElement);
+      messageElement.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function setLoading(isLoading) {
+      inputElement.disabled = isLoading;
+      sendButton.disabled = isLoading;
+      newSessionButton.disabled = isLoading;
+      sendButton.textContent = isLoading ? "Sending..." : "Send";
+    }
+
+    formElement.addEventListener("submit", async (event) => {
+      event.preventDefault();
+
+      const message = inputElement.value.trim();
+
+      if (!message) {
+        return;
+      }
+
+      errorElement.textContent = "";
+      addMessage({ role: "user", text: message });
+
+      inputElement.value = "";
+      setLoading(true);
+
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            session_id: sessionId,
+            message,
+          }),
+        });
+
+        const body = await response.json();
+
+        if (!response.ok) {
+          throw new Error(body.detail || "The chat request failed.");
+        }
+
+        addMessage({
+          role: "agent",
+          text: body.reply,
+          debug: body.debug,
+        });
+      } catch (error) {
+        errorElement.textContent = error.message;
+      } finally {
+        setLoading(false);
+        inputElement.focus();
+      }
+    });
+
+    newSessionButton.addEventListener("click", () => {
+      sessionId = createSessionId();
+      messagesElement.innerHTML = "";
+
+      const emptyState = document.createElement("div");
+      emptyState.className = "empty-state";
+      emptyState.id = "empty-state";
+      emptyState.innerHTML = (
+        "Started a new chat session.<br>" +
+        "Previous city, store, date, and hour context has been cleared."
+      );
+
+      messagesElement.append(emptyState);
+      inputElement.focus();
+    });
+  </script>
+</body>
+</html>
